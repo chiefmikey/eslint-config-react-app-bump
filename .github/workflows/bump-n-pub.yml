@@ -1,15 +1,19 @@
 name: Bump-N-Pub
 
-# Publishes a new patch version to npm after CI has passed on main. No stored credentials: npm
-# Trusted Publishing (OIDC, bound on npmjs.com to this exact file name) and the workflow's own
-# GITHUB_TOKEN. The next version is computed from the latest one on npm and the commit is tagged
-# by the GitHub release, so nothing is pushed back to main (main's package.json version is not
-# the release number; npm and the git tag are).
+# Publishes a new patch version to npm, only after the full CI workflow passes on main. Runs on
+# every push to main and every 6 hours: merges made by GitHub's auto-merge on behalf of the
+# Actions token (the dependency updater's pull requests) do not start push workflows, so the
+# schedule picks them up. It publishes only when a published file (configs or package.json)
+# changed since the latest release, so runs with nothing new do nothing.
+# No stored credentials: npm Trusted Publishing (OIDC, bound on npmjs.com to this exact file
+# name) and the workflow's own GITHUB_TOKEN. The next version is computed from the latest one on
+# npm and the commit is tagged by the GitHub release, so nothing is pushed back to main (main's
+# package.json version is not the release number; npm and the git tag are).
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
+  schedule:
+    - cron: '30 */6 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -26,40 +30,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
   publish:
     name: Publish
-    # Automatic runs only for a passing CI run of a push to main; manual runs from main only.
-    if: >-
-      github.ref == 'refs/heads/main' && (
-        github.event_name == 'workflow_dispatch' ||
-        (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
-      )
+    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
       id-token: write
     env:
-      TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ env.TARGET_SHA }}
-          fetch-depth: 2
+          ref: ${{ github.sha }}
+          fetch-depth: 0
 
-      # Only a change to what is published (the configs or package.json) needs a new version;
-      # README, tests and workflow edits do not.
-      - name: Did the published files change
+      - name: Did a published file change since the latest release
         id: scope
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+          LAST=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || [ -z "$LAST" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only HEAD~1 HEAD | grep -E '^(base\.js|index\.js|jest\.js|package\.json)$'; then
+          elif [ -n "$(git diff --name-only "$LAST" HEAD -- base.js index.js jest.js package.json)" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "No published file changed in this commit, nothing to publish." >> "$GITHUB_STEP_SUMMARY"
+            echo "No published file changed since $LAST, nothing to publish." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - uses: actions/setup-node@v6
@@ -87,7 +89,6 @@ jobs:
 
       - name: Tag the tested commit and create the GitHub release
         if: steps.scope.outputs.publish == 'true' && env.DRY_RUN != 'true'
-        run: gh release create "v${VERSION}" --target "$TARGET_SHA" --title "v${VERSION}" --generate-notes --latest
+        run: gh release create "v${VERSION}" --target "$GITHUB_SHA" --title "v${VERSION}" --generate-notes --latest
         env:
           VERSION: ${{ steps.bump.outputs.version }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
