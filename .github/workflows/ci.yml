@@ -1,0 +1,46 @@
+name: CI
+
+# Tests every shareable config in this package under ESLint 8 (the declared peer) on pull
+# requests and on main. Publishing (Bump-N-Pub) only ever starts after this passes on main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # The dependency-update workflow dispatches this on its own branch: pull requests opened with
+  # the Actions token do not start pull_request workflows by themselves.
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  test-node-20:
+    name: test-node-20
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npm test

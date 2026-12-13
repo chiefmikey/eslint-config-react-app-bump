@@ -1,5 +1,9 @@
 name: Update Packages
 
+# Every 6 hours: bump dependency ranges to the latest versions that still pass the tests, open
+# one pull request, run CI on it (pull requests opened with the Actions token do not trigger
+# workflows themselves, so CI is dispatched on the branch) and let GitHub merge it when the
+# required checks pass.
 on:
   schedule:
     - cron: '0 */6 * * *'
@@ -7,79 +11,43 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: update-packages
+  cancel-in-progress: false
 
 jobs:
   update-packages:
     name: Update Packages
     runs-on: ubuntu-latest
-
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Node
-        uses: actions/setup-node@v6
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: 'latest'
-
-      - name: Checkout
-        uses: actions/checkout@v6
+          node-version: '24'
+          cache: npm
 
       - name: Update
         id: update
+        run: node scripts/update-packages.js | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Open the pull request
+        if: steps.update.outputs.updated != '0'
         env:
-          GITHUB_TOKEN: ${{ secrets.UPDATE_PACKAGE }}
+          UPDATED: ${{ steps.update.outputs.updated }}
         run: |
-          npm i
-
-          declare -i STATUS=0
-          UPDATES=()
-          PACKAGES=$(jq -r '.dependencies | to_entries[] | "\(.key)@\(.value)"' package.json)
-          for package in ${PACKAGES}; do
-            packageName="${package%@*}"
-            v1="${package##*@}"
-            v1="${v1##*^}"
-            v2="$(npm view "${packageName}" version)"
-
-            if [ "${v1}" != "${v2}" ]; then
-              npm i -s --no-package-lock "${packageName}"
-              LABEL="${packageName} (${v1} -> ${v2})"
-              echo "${LABEL}"
-              echo "${LABEL}" >> $GITHUB_STEP_SUMMARY
-              UPDATES+=("${LABEL}")
-              STATUS+=1
-            fi
-          done
-          if [ ${STATUS} -eq 0 ]; then
-            echo "Packages are up to date" >> $GITHUB_STEP_SUMMARY
-          fi
-          echo "updated=${STATUS}" >> $GITHUB_OUTPUT
-
-      - name: Configure
-        id: configure
-        if: steps.update.outputs.updated > 0
-        run: |
-          sudo apt-get update && sudo apt-get install -y gnupg
-          git config --global user.name "Mikl Wolfe"
-          git config --global user.email "wolfemikl@gmail.com"
-
-      - name: GPG
-        id: gpg
-        if: steps.configure.outcome == 'success'
-        uses: crazy-max/ghaction-import-gpg@v7
-        with:
-          gpg_private_key: ${{ secrets.GPG_KEY_ID }}
-          passphrase: ${{ secrets.GPG_PASS }}
-          git_user_signingkey: true
-          git_commit_gpgsign: true
-
-      - name: Push
-        if: steps.gpg.outcome == 'success'
-        env:
-          GITHUB_TOKEN: ${{ secrets.UPDATE_PACKAGE }}
-        run: |
-          DATE=$(date +%Y-%m-%d)
-          MESSAGE="chore(deps#${{ github.run_number }}): bump (${{ steps.update.outputs.updated }})"
-          BODY=$(printf "%s\n" "${UPDATES}")
-          git checkout -b "${DATE}"
-          git add package.json
-          git commit -S -am "${MESSAGE}" --gpg-sign
-          git push -f origin "${DATE}"
-          gh pr create -l dependencies -t "${MESSAGE}" -b "${BODY}"
+          BRANCH="deps/$(date +%Y-%m-%d)-${GITHUB_RUN_NUMBER}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add package.json package-lock.json
+          git commit -m "chore(deps): bump ${UPDATED} dependencies"
+          git push origin "$BRANCH"
+          PR=$(gh pr create --base main --head "$BRANCH" --title "chore(deps): bump ${UPDATED} dependencies" --body-file update-summary.md)
+          gh workflow run ci.yml --ref "$BRANCH"
+          gh pr merge "$PR" --auto --squash --delete-branch

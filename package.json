@@ -36,5 +36,12 @@
   },
   "engines": {
     "node": ">=14.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/smoke.test.js"
+  },
+  "devDependencies": {
+    "eslint": "^8.57.1",
+    "typescript": "^5.9.2"
   }
 }
