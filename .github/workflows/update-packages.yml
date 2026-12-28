@@ -1,9 +1,10 @@
 name: Update Packages
 
 # Every 6 hours: bump dependency ranges to the latest versions that still pass the tests, open
-# one pull request, run CI on it (pull requests opened with the Actions token do not trigger
-# workflows themselves, so CI is dispatched on the branch) and let GitHub merge it when the
-# required checks pass.
+# one pull request (closing any older one), run CI on it and let GitHub merge it.
+# Pull requests opened with the Actions token do not run workflows by themselves, so CI is
+# dispatched on the branch. GitHub does not count a dispatched run toward the pull request's
+# required check, so this job waits for the run and records its success as the `test` status.
 on:
   schedule:
     - cron: '0 */6 * * *'
@@ -13,6 +14,7 @@ permissions:
   contents: write
   pull-requests: write
   actions: write
+  statuses: write
 
 concurrency:
   group: update-packages
@@ -51,3 +53,23 @@ jobs:
           PR=$(gh pr create --base main --head "$BRANCH" --title "chore(deps): bump ${UPDATED} dependencies" --body-file update-summary.md)
           gh workflow run ci.yml --ref "$BRANCH"
           gh pr merge "$PR" --auto --squash --delete-branch
+
+          # A newer bump contains every older one.
+          gh pr list --state open --limit 200 --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("deps/")) | .number' |
+            { grep -vx "${PR##*/}" || true; } |
+            xargs -r -I{} gh pr close {} --delete-branch --comment "Superseded by $PR"
+
+          SHA=$(git rev-parse HEAD)
+          RUN=''
+          for _ in $(seq 30); do
+            RUN=$(gh run list --workflow ci.yml --commit "$SHA" --event workflow_dispatch \
+              --json databaseId --jq '.[0].databaseId // empty')
+            [ -n "$RUN" ] && break
+            sleep 5
+          done
+          [ -n "$RUN" ] || { echo "CI did not start for $SHA" >&2; exit 1; }
+          gh run watch "$RUN" --exit-status
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=success -f context=test \
+            -f description="CI passed on this commit" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"
