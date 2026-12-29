@@ -41,7 +41,7 @@
     "test": "node --test test/smoke.test.js test/ensure-release.test.js"
   },
   "devDependencies": {
-    "eslint": "^8.57.1",
+    "eslint": "^10.17.0",
     "typescript": "^5.9.2"
   }
 }
