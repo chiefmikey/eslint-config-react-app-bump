@@ -5,7 +5,8 @@ updates:
     directory: /
     schedule:
       interval: daily
-      time: 12:00
+      # Keep the quotes: a bare 12:00 reads as a number and GitHub ignores this file.
+      time: '12:00'
       timezone: America/Denver
     commit-message:
       prefix: actions
