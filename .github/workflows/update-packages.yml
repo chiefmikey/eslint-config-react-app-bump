@@ -4,7 +4,8 @@ name: Update Packages
 # one pull request (closing any older one), run CI on it and let GitHub merge it.
 # Pull requests opened with the Actions token do not run workflows by themselves, so CI is
 # dispatched on the branch. GitHub does not count a dispatched run toward the pull request's
-# required check, so this job waits for the run and records its success as the `test` status.
+# required check, so this job waits for the run and records its success as
+# the required `test` and `test-node-20` statuses.
 on:
   schedule:
     - cron: '0 */6 * * *'
@@ -70,6 +71,8 @@ jobs:
           done
           [ -n "$RUN" ] || { echo "CI did not start for $SHA" >&2; exit 1; }
           gh run watch "$RUN" --exit-status
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=success -f context=test \
-            -f description="CI passed on this commit" \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          for CONTEXT in test test-node-20; do
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=success -f context="$CONTEXT" \
+              -f description="CI passed on this commit" \
+              -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          done

@@ -22,12 +22,15 @@ package.json    # Published package config
 
 ## Commands
 
-No scripts defined. This is a shareable ESLint config — consumed via `extends` in downstream projects.
+`npm test` runs the config smoke test and the release script's tests.
+
+## Release
+
+The Bump-N-Pub workflow publishes. npm and the git tag hold the version (`package.json` is not the release number); `scripts/ensure-release.js` creates a release missing for the latest npm version.
 
 ## Conventions
 
 - CommonJS (`require`/`module.exports`) — not ESM
 - Uses `@rushstack/eslint-patch` for dependency resolution
 - Peer dependency on `eslint ^8.0.0`
-- Version: 1.0.25
 - Conventional commits

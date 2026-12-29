@@ -1,3 +1,4 @@
+# Actions only: npm dependencies are bumped by the Update Packages workflow.
 version: 2
 updates:
   - package-ecosystem: github-actions
