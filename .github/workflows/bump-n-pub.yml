@@ -51,9 +51,16 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
+      # A version already on npm with no release (a failed run) gets one before anything else, so
+      # nothing is ever published past a missing release.
+      - name: Release the latest npm version if its release is missing
+        if: env.DRY_RUN != 'true'
+        run: node scripts/ensure-release.js
+
       - name: Did a published file change since the latest release
         id: scope
         run: |
+          git fetch --quiet --tags origin
           LAST=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || [ -z "$LAST" ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
@@ -89,6 +96,6 @@ jobs:
 
       - name: Tag the tested commit and create the GitHub release
         if: steps.scope.outputs.publish == 'true' && env.DRY_RUN != 'true'
-        run: gh release create "v${VERSION}" --target "$GITHUB_SHA" --title "v${VERSION}" --generate-notes --latest
+        run: node scripts/ensure-release.js "$VERSION" "$GITHUB_SHA"
         env:
           VERSION: ${{ steps.bump.outputs.version }}

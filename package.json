@@ -38,7 +38,7 @@
     "node": ">=14.0.0"
   },
   "scripts": {
-    "test": "node --test test/smoke.test.js"
+    "test": "node --test test/smoke.test.js test/ensure-release.test.js"
   },
   "devDependencies": {
     "eslint": "^8.57.1",
